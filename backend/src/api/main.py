@@ -45,6 +45,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from src.api.legacy.paths import LegacyPaths, load_yaml
+from src.api.routers.castle5000 import router as castle5000_router
 from src.api.routers.dres import router as dres_router
 from src.api.routers.health import router as legacy_health_router
 from src.api.routers.legacy_search import router as legacy_search_router
@@ -241,6 +242,7 @@ app.include_router(search_router)
 app.include_router(legacy_search_router)
 app.include_router(legacy_health_router)
 app.include_router(dres_router)
+app.include_router(castle5000_router)
 app.include_router(speech_router)
 app.include_router(translate_router)
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   X,
   Info,
@@ -12,15 +12,13 @@ import {
   Star,
   Send,
 } from "lucide-react";
-import { getNeighborFrames } from "../utils/frameUtils";
-import { buildSurroundingFrames } from "../utils/surroundingFrames";
 import VideoModal from "./VideoModal";
-import { getFrameInfo, getFrameIdxAtTimestamp } from "../api/retrievalAPI";
+import { getFrameIdxAtTimestamp, getSurroundingFrames } from "../api/retrievalAPI";
 
 export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
   const [videoOpen, setVideoOpen] = useState(false);
   const [activeResult, setActiveResult] = useState(result);
-  const [timelineLoadingId, setTimelineLoadingId] = useState(null);
+  const [neighbors, setNeighbors] = useState(null);
   const centerRef = useRef(null);
 
   useEffect(() => {
@@ -29,29 +27,41 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
       inline: "center",
       block: "nearest",
     });
-  }, [activeResult?.id, activeResult?.frame_id]);
+  }, [activeResult?.id, activeResult?.frame_id, neighbors]);
 
-  const surroundingFrames = useMemo(() => {
-    if (!activeResult) return [];
-    return buildSurroundingFrames(activeResult, 5);
-  }, [activeResult]);
+  const videoId = activeResult?.video_id;
+  const keyframeId = Number(
+    activeResult?.raw?.keyframe_id_int ??
+      activeResult?.raw?.keyframe_id ??
+      activeResult?.frame_id
+  );
+  const neighborKey = JSON.stringify([dataset, videoId, keyframeId]);
+
+  useEffect(() => {
+    if (!videoId || !Number.isFinite(keyframeId)) return;
+    let active = true;
+    getSurroundingFrames(dataset, videoId, keyframeId, 5)
+      .then((frames) => {
+        if (active) setNeighbors({ key: neighborKey, frames });
+      })
+      .catch(() => {
+        if (active) setNeighbors({ key: neighborKey, frames: [], error: true });
+      });
+    return () => { active = false; };
+  }, [dataset, keyframeId, neighborKey, videoId]);
 
   if (!activeResult) return null;
 
+  const nearby = neighbors?.key === neighborKey ? neighbors : null;
+  const frames = nearby?.frames.length ? nearby.frames : [activeResult];
+  const centerIndex = frames.findIndex((frame) => Number(frame.frame_id) === keyframeId);
+  const prev = frames[centerIndex - 1]?.frame_name ?? "—";
+  const current = activeResult.frame_name ?? keyframeId;
+  const next = centerIndex >= 0 ? frames[centerIndex + 1]?.frame_name ?? "—" : "—";
   const similarity = Number(activeResult.similarity ?? 0);
   const scoreNumber = Math.max(0, Math.min(similarity * 100, 100));
   const scoreText = scoreNumber.toFixed(1);
-
-  const keyframeId = Number(
-    activeResult.raw?.keyframe_id_int ??
-      activeResult.raw?.keyframe_id ??
-      activeResult.frame_id ??
-      0
-  );
-
   const frameIdx = Number(activeResult.raw?.frame_idx ?? activeResult.frame_id ?? 0);
-  const { prev, current, next } = getNeighborFrames(keyframeId);
-
   const timestamp = Number(activeResult.timestamp ?? 0);
 
   async function handleCopyPath() {
@@ -73,32 +83,8 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
     }
   }
 
-  async function handleTimelineClick(frame) {
-    const clickedKeyframeId = Number(frame.keyframeId ?? frame.frameId ?? 0);
-
-    if (!Number.isFinite(clickedKeyframeId)) {
-      return;
-    }
-
-    setTimelineLoadingId(clickedKeyframeId);
-
-    try {
-      const nextResult = await getFrameInfo(
-        dataset,
-        activeResult.video_id,
-        clickedKeyframeId
-      );
-
-      setActiveResult({
-        ...nextResult,
-        similarity: activeResult.similarity,
-        caption: nextResult.caption || activeResult.caption || "",
-      });
-    } catch (err) {
-      console.error("Cannot load frame info:", err);
-    } finally {
-      setTimelineLoadingId(null);
-    }
+  function handleTimelineClick(frame) {
+    setActiveResult({ ...frame, similarity: activeResult.similarity });
   }
 
   function handleSubmit() {
@@ -123,9 +109,7 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
           <img
             src={activeResult.image_url}
             alt={activeResult.path ?? "selected frame"}
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
-            }}
+            key={activeResult.image_url}
           />
 
           <button
@@ -137,38 +121,28 @@ export default function DetailPanel({ result, dataset, onClose, onSubmit }) {
         </div>
 
         <div className="surrounding-timeline">
-          {surroundingFrames.map((frame) => {
-            const clickedKeyframeId = Number(frame.keyframeId ?? frame.frameId ?? 0);
-            const isLoading = timelineLoadingId === clickedKeyframeId;
-
+          {frames.map((frame, index) => {
+            const isCurrent = index === centerIndex;
             return (
               <button
-                key={`${frame.frameId}-${frame.offset}`}
-                ref={frame.isCurrent ? centerRef : null}
+                key={frame.id}
+                ref={isCurrent ? centerRef : null}
                 type="button"
-                className={
-                  frame.isCurrent
-                    ? "timeline-frame current center"
-                    : "timeline-frame"
-                }
-                title={`${frame.frameName} (${frame.offset})`}
-                disabled={isLoading}
+                className={isCurrent ? "timeline-frame current center" : "timeline-frame"}
+                title={frame.frame_name}
                 onClick={() => handleTimelineClick(frame)}
               >
-                <img src={frame.imageUrl} alt={frame.frameName} />
-
-                {frame.isCurrent && (
+                <img src={frame.image_url} alt={frame.frame_name} />
+                {isCurrent && (
                   <span className="timeline-center-star">
                     <Star size={12} fill="currentColor" />
                   </span>
                 )}
-
-                <span className="timeline-offset">
-                  {isLoading ? "..." : frame.offset === 0 ? "0" : frame.offset}
-                </span>
+                <span className="timeline-offset">{isCurrent ? "0" : index - centerIndex}</span>
               </button>
             );
           })}
+          {nearby?.error && <span role="status">Could not load neighboring keyframes.</span>}
         </div>
 
         <div className="detail-actions detail-actions-4">

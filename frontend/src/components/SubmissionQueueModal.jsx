@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { GripVertical, Send, Trash2, X } from "lucide-react";
 
+import { castleKisAnswer } from "../api/submissionAPI";
+
 const TASKS = ["kis", "trake", "qa"];
 
 function mediaAnswer(item) {
@@ -8,12 +10,19 @@ function mediaAnswer(item) {
   return { mediaItemName: item.video_id, start: timeMs, end: timeMs };
 }
 
-export default function SubmissionQueueModal({ open, items, onClose, onChange, onSubmit, submitting }) {
-  const [task, setTask] = useState("kis");
+export default function SubmissionQueueModal({ open, items, onClose, onChange, onSubmit, submitting, castle5000 }) {
+  const [selectedTask, setTask] = useState("kis");
+  const task = castle5000 && selectedTask === "trake" ? "kis" : selectedTask;
+  const textOnly = castle5000 && task === "qa";
   const [answer, setAnswer] = useState("");
   const [dragIndex, setDragIndex] = useState(null);
   const preview = useMemo(() => {
+    if (textOnly) return answer.trim() ? { answerSets: [{ answers: [{ text: answer.trim() }] }] } : null;
     if (!items.length) return null;
+    if (castle5000) {
+      const media = castleKisAnswer(items[0]);
+      return media ? { answerSets: [{ answers: [media] }] } : null;
+    }
     if (task === "qa") {
       const item = items[0];
       const timeMs = Math.round(Number(item.timestamp || 0) * 1000);
@@ -26,7 +35,7 @@ export default function SubmissionQueueModal({ open, items, onClose, onChange, o
     }
     const selected = task === "kis" ? [items[0]] : items;
     return { answerSets: [{ answers: selected.map(mediaAnswer) }] };
-  }, [answer, items, task]);
+  }, [answer, castle5000, items, task, textOnly]);
   const invalidTrake = task === "trake" && new Set(items.map((item) => item.video_id)).size > 1;
   if (!open) return null;
 
@@ -46,10 +55,10 @@ export default function SubmissionQueueModal({ open, items, onClose, onChange, o
       </header>
 
       <nav className="submission-task-tabs" aria-label="Submission task">
-        {TASKS.map((value) => <button key={value} type="button" className={task === value ? "active" : ""} onClick={() => setTask(value)}>{value.toUpperCase()}</button>)}
+        {(castle5000 ? ["kis", "qa"] : TASKS).map((value) => <button key={value} type="button" className={task === value ? "active" : ""} onClick={() => setTask(value)}>{value.toUpperCase()}</button>)}
       </nav>
 
-      <div className="submission-queue-list">
+      {!textOnly && <div className="submission-queue-list">
         {items.map((item, index) => <article key={item.queue_id} draggable
           onDragStart={() => setDragIndex(index)} onDragOver={(event) => event.preventDefault()}
           onDrop={() => { move(dragIndex, index); setDragIndex(null); }}>
@@ -59,14 +68,14 @@ export default function SubmissionQueueModal({ open, items, onClose, onChange, o
           <button type="button" onClick={() => onChange(items.filter((_, itemIndex) => itemIndex !== index))} aria-label="Remove frame"><Trash2 size={16} /></button>
         </article>)}
         {!items.length && <p className="submission-empty">Add a keyframe or queue a position from the video player.</p>}
-      </div>
+      </div>}
 
       {task === "qa" && <label className="submission-answer">Answer<textarea value={answer} onChange={(event) => setAnswer(event.target.value)} placeholder="Enter the QA answer" /></label>}
       {invalidTrake && <p className="submission-validation-error">TRAKE chỉ chấp nhận các frame thuộc cùng một video.</p>}
-      <div className="submission-preview"><strong>JSON preview</strong><pre>{preview ? JSON.stringify(preview, null, 2) : "Queue is empty"}</pre></div>
+      <div className="submission-preview"><strong>JSON preview</strong><pre>{preview ? JSON.stringify(preview, null, 2) : textOnly ? "Enter a QA answer" : "Queue is empty"}</pre></div>
       <footer>
         <button type="button" onClick={() => onChange([])} disabled={!items.length}>Clear</button>
-        <button type="button" className="submission-send" disabled={!items.length || submitting || invalidTrake || (task === "qa" && !answer.trim())}
+        <button type="button" className="submission-send" disabled={!preview || submitting || invalidTrake || (task === "qa" && !answer.trim())}
           onClick={() => onSubmit({ task, items, answer })}><Send size={16} />{submitting ? "Submitting…" : `Submit ${task.toUpperCase()}`}</button>
       </footer>
     </section>

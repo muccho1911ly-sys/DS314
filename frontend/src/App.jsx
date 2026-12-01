@@ -39,6 +39,8 @@ import {
 } from "./api/retrievalAPI";
 import {
   getDefaultSubmissionSettings,
+  loginCastleDres,
+  submitCastleAnswer,
   loginDresViaBackend,
   submitDresViaBackend,
 } from "./api/submissionAPI";
@@ -126,6 +128,7 @@ function RetrievalApp() {
   const surroundReqRef = useRef(0);
   const similarReqRef = useRef(0);
   const rerankRunRef = useRef(0);
+  const submissionInFlight = useRef(false);
   const resultListRef = useRef(null);
 
   const [, startNonUrgentUpdate] = useTransition();
@@ -1001,8 +1004,11 @@ function RetrievalApp() {
     setDres((prev) => ({ ...prev, loading: true }));
 
     try {
-      const data = await loginDresViaBackend({
+      const castle5000 = settings.dataset === "ds314";
+      const login = castle5000 ? loginCastleDres : loginDresViaBackend;
+      const data = await login({
         dresUrl: settings.submitUrl,
+        evaluationId: settings.evaluationId,
         username: settings.username,
         password: settings.password,
       });
@@ -1011,6 +1017,7 @@ function RetrievalApp() {
         loading: false,
         sessionId: data.session_id,
         user: data.user ?? null,
+        castle5000,
       });
 
       if (data.evaluation_id) {
@@ -1031,7 +1038,7 @@ function RetrievalApp() {
       setDres((prev) => ({ ...prev, loading: false }));
       pushToast("warning", "DRES login failed", getErrorMessage(err));
     }
-  }, [pushToast, settings.password, settings.submitUrl, settings.username]);
+  }, [pushToast, settings.dataset, settings.evaluationId, settings.password, settings.submitUrl, settings.username]);
 
   const handleDresLogout = useCallback(() => {
     setDres({ loading: false, sessionId: "", user: null });
@@ -1081,56 +1088,55 @@ function RetrievalApp() {
 
   const handleSubmitResult = useCallback(
     async ({ task, items, answer }) => {
-      if (!items?.length) {
+      const castle5000 = settings.dataset === "ds314";
+      const textOnly = castle5000 && task === "qa";
+      if (!textOnly && !items?.length) {
         pushToast("warning", "Cannot submit", "Submission queue is empty.");
         return;
       }
 
-      if (items.some((item) => item.dataset && item.dataset !== settings.dataset)) {
+      if (!textOnly && items.some((item) => item.dataset && item.dataset !== settings.dataset)) {
         pushToast("warning", "Cannot submit", "The queue contains frames from another dataset.");
         return;
       }
 
+      if (submissionInFlight.current) return;
+      submissionInFlight.current = true;
+
       try {
         setSubmissionPending(true);
-        let sessionId = dres.sessionId;
-        let evaluationId = settings.evaluationId;
+        let sessionId = Boolean(dres.castle5000) === castle5000 ? dres.sessionId : "";
+        let evaluationId = settings.evaluationId.trim();
 
         if (!sessionId) {
-          const loginData = await loginDresViaBackend({
+          const login = castle5000 ? loginCastleDres : loginDresViaBackend;
+          const loginData = await login({
             dresUrl: settings.submitUrl,
             username: settings.username,
             password: settings.password,
+            evaluationId,
           });
 
           sessionId = loginData.session_id;
-          evaluationId = loginData.evaluation_id || evaluationId;
-
-          setDres({
-            loading: false,
-            sessionId,
-            user: loginData.user ?? null,
-          });
-
+          evaluationId = loginData.evaluation_id || (castle5000 ? "" : evaluationId);
+          setDres({ loading: false, sessionId, user: loginData.user ?? null, castle5000 });
           if (loginData.evaluation_id) {
-            setSettings((prev) => ({
-              ...prev,
-              evaluationId: loginData.evaluation_id,
-            }));
+            setSettings((prev) => ({ ...prev, evaluationId: loginData.evaluation_id }));
           }
         }
 
-        if (settings.godMode && !settings.godModeEndpoint) {
-          throw new Error("The God Mode endpoint is not configured.");
+        let response;
+        if (castle5000) {
+          response = await submitCastleAnswer({ sessionId, evaluationId, task, item: items?.[0], answer });
+        } else if (settings.godMode) {
+          if (!settings.godModeEndpoint) throw new Error("The God Mode endpoint is not configured.");
+          if (!evaluationId) throw new Error("God Mode requires an active evaluation ID.");
+          response = await submitDresViaGodMode({ endpoint: settings.godModeEndpoint, dresUrl: settings.submitUrl, sessionId, evaluationId, task, items, answer });
+        } else {
+          response = await submitDresViaBackend({ dresUrl: settings.submitUrl, sessionId, evaluationId, task, items, answer });
         }
-        if (settings.godMode && !evaluationId) {
-          throw new Error("God Mode requires an active evaluation ID.");
-        }
-        const response = settings.godMode
-          ? await submitDresViaGodMode({ endpoint: settings.godModeEndpoint, dresUrl: settings.submitUrl, sessionId, evaluationId, task, items, answer })
-          : await submitDresViaBackend({ dresUrl: settings.submitUrl, sessionId, evaluationId, task, items, answer });
 
-        const label = `${task.toUpperCase()} · ${items.length} frame(s)`;
+        const label = textOnly ? "QA" : `${task.toUpperCase()} · ${items.length} frame(s)`;
 
         if (response.status === "correct") {
           if (response.verified_result) {
@@ -1150,12 +1156,14 @@ function RetrievalApp() {
           pushToast("warning", "Cannot submit", response.message || label);
         }
       } catch (err) {
+        if (castle5000 && err.status === 401) setDres({ loading: false, sessionId: "", user: null });
         pushToast("warning", "Cannot submit", getErrorMessage(err));
       } finally {
+        submissionInFlight.current = false;
         setSubmissionPending(false);
       }
     },
-    [dres.sessionId, pushToast, settings]
+    [dres.castle5000, dres.sessionId, pushToast, settings]
   );
 
   const handleResultAction = useCallback((result, action = "submit") => {
@@ -1406,6 +1414,7 @@ function RetrievalApp() {
         <SubmissionQueueModal
           open={submissionQueueOpen}
           items={submissionQueue}
+          castle5000={settings.dataset === "ds314"}
           submitting={submissionPending}
           onClose={() => setSubmissionQueueOpen(false)}
           onChange={setSubmissionQueue}

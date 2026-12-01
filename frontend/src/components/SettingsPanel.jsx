@@ -1,3 +1,4 @@
+import { CASTLE_DRES_URL } from "../api/submissionAPI";
 import { X, SlidersHorizontal, ShieldCheck, LogIn, LogOut, Crown } from "lucide-react";
 
 export default function SettingsPanel({
@@ -108,7 +109,8 @@ export default function SettingsPanel({
         <label className="setting-field">
           <span>DRES URL</span>
           <input
-            value={settings.submitUrl}
+            value={settings.dataset === "ds314" ? CASTLE_DRES_URL : settings.submitUrl}
+            readOnly={settings.dataset === "ds314"}
             placeholder="https://dres-or-ngrok-url"
             onChange={(e) => updateField("submitUrl", e.target.value)}
           />
@@ -118,13 +120,13 @@ export default function SettingsPanel({
           <span>Evaluation ID</span>
           <input
             value={settings.evaluationId}
-            placeholder="Optional. Empty = legacy v1 submit"
+            placeholder={settings.dataset === "ds314" ? "Auto-select if one evaluation is active" : "Evaluation ID"}
             onChange={(e) => updateField("evaluationId", e.target.value)}
           />
         </label>
 
         <label className="setting-field">
-          <span>Team ID</span>
+          <span>{settings.dataset === "ds314" ? "DRES username" : "Team ID"}</span>
           <input
             value={settings.username}
             placeholder="team"

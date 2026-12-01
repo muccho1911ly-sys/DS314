@@ -1,0 +1,30 @@
+.castle-page { min-height: 100vh; max-width: 1500px; margin: auto; padding: 1.5rem; color: var(--text-primary); }
+.castle-header, .castle-header nav, .castle-actions, .castle-pagination { display: flex; align-items: center; gap: .75rem; }
+.castle-header { justify-content: space-between; margin-bottom: 1.5rem; }
+.castle-header h1 { font-size: 2rem; font-weight: 750; }
+.castle-header a { color: var(--accent-text); }
+.castle-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: 1.5rem; align-items: start; }
+.castle-page input, .castle-page select, .castle-page textarea, .castle-page button {
+  padding: .55rem .75rem; border: 1px solid var(--border-card); border-radius: .5rem; background: var(--bg-input); color: inherit;
+}
+.castle-page button { cursor: pointer; }
+.castle-page button:disabled { opacity: .55; cursor: default; }
+.castle-page label { display: grid; gap: .35rem; }
+.castle-filter { max-width: 26rem; }
+.castle-page p { margin: .5rem 0; }
+.castle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .6rem; }
+.castle-grid button { padding: .2rem; overflow: hidden; }
+.castle-grid button[aria-pressed="true"] { outline: 2px solid var(--accent-text); }
+.castle-grid img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .35rem; }
+.castle-grid span { display: block; padding: .25rem; font: .75rem var(--font-mono); }
+.castle-submit { position: sticky; top: 1rem; padding: 1rem; border: 1px solid var(--border-card); border-radius: .75rem; background: var(--bg-surface); }
+.castle-submit h2 { font-size: 1.25rem; font-weight: 700; margin-bottom: .85rem; }
+.castle-submit form { display: grid; gap: .7rem; }
+.castle-actions, .castle-submit figure, .castle-pagination { margin-top: .85rem; }
+.castle-submit figure img { width: 100%; border-radius: .4rem; }
+.castle-submit figcaption { overflow-wrap: anywhere; font: .8rem var(--font-mono); }
+.castle-submit .castle-primary { background: var(--accent); }
+@media (max-width: 760px) {
+  .castle-layout { grid-template-columns: 1fr; }
+  .castle-submit { position: static; grid-row: 1; }
+}
